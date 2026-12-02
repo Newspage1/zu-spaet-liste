@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zu spät">
+<meta name="theme-color" content="#e65100">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Zu-spät-Liste</title>
+<style>
+  /* Bewusst ohne flex-gap und ohne CSS-Grid, damit es auch in älteren Browsern (Samsung Internet, Android 8.1) gleich aussieht. */
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: Roboto, -apple-system, "Segoe UI", Arial, sans-serif; background: #f2f2f2; color: #222; display: flex; flex-direction: column; overflow: hidden; touch-action: manipulation; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px; background: #fff; border-bottom: 1px solid #ddd; font-size: 18px; }
+  header .clock { font-weight: bold; font-size: 30px; margin-left: 12px; }
+  header .gear { font-size: 24px; padding: 6px 10px; color: #999; }
+  main { flex: 1; overflow-y: auto; padding: 14px; -webkit-overflow-scrolling: touch; }
+  .view { display: none; }
+  .view.active { display: block; }
+  h1 { font-size: 30px; margin: 4px 0 4px; text-align: center; }
+  .lead { font-size: 19px; color: #555; text-align: center; margin: 0 0 14px; }
+  .notice { background: #fff3cd; color: #664d03; border: 1px solid #ffe69c; border-radius: 10px; padding: 8px 12px; font-size: 15px; margin-bottom: 10px; }
+  /* Klassen */
+  .year { display: flex; margin: 0 -7px 14px; }
+  .year button { flex: 1; margin: 0 7px; font-size: 40px; font-weight: bold; padding: 26px 0; border: none; border-radius: 16px; color: #fff; }
+  .year button.empty { visibility: hidden; }
+  .y1 button { background: #1565c0; } .y2 button { background: #2e7d32; } .y3 button { background: #6a1b9a; } .y4 button { background: #c62828; }
+  .year button:active { opacity: .8; }
+  /* Namen */
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .toolbar h2 { margin: 0; font-size: 26px; }
+  .cancel { font-size: 20px; padding: 12px 22px; border: none; border-radius: 10px; background: #ccc; color: #222; }
+  .names { margin: 0 -5px; font-size: 0; }
+  .names button { display: inline-block; vertical-align: top; width: 19%; width: calc(20% - 10px); margin: 5px; min-height: 76px; font-size: 19px; line-height: 1.2; padding: 10px 6px; border: none; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); color: #222; }
+  .names button:active { background: #ddd; }
+  /* Grund */
+  .who { font-size: 38px; font-weight: bold; text-align: center; margin: 10px 0 4px; }
+  .reasons { margin: 18px -7px 0; font-size: 0; }
+  .reasons button { display: inline-block; vertical-align: top; width: 48%; width: calc(50% - 14px); margin: 7px; font-size: 28px; padding: 28px 10px; border: none; border-radius: 16px; background: #e65100; color: #fff; }
+  .reasons button:active { opacity: .8; }
+  .notme { display: block; margin: 26px auto 0; font-size: 20px; padding: 14px 26px; border: none; border-radius: 12px; background: #ccc; color: #222; }
+  .toast { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); -webkit-transform: translateX(-50%); background: #222; color: #fff; padding: 16px 28px; border-radius: 12px; font-size: 22px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%; text-align: center; z-index: 50; }
+  .toast.show { opacity: 1; }
+  .dim { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; background: #000; z-index: 40; }
+  .dim.show { display: flex; }
+  .dim-clock { font-size: 64px; color: #2a2a2a; }
+  .dim-hint { font-size: 20px; color: #222; margin-top: 10px; }
+  .check { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; color: #fff; z-index: 30; text-align: center; padding: 20px; }
+  .check.show { display: flex; }
+  .check.ok { background: #e65100; }
+  .check.info { background: #1565c0; }
+  .check .mark { font-size: 130px; line-height: 1; }
+  .check .big { font-size: 44px; font-weight: bold; margin-top: 10px; }
+  .check .what { font-size: 26px; opacity: .95; margin-top: 10px; }
+  /* Lehrerbereich */
+  .admin label { display: block; font-size: 16px; margin: 14px 0 4px; color: #444; }
+  .admin input, .admin textarea, .admin select { width: 100%; font-size: 18px; padding: 8px; border: 1px solid #bbb; border-radius: 8px; background: #fff; -webkit-user-select: text; user-select: text; }
+  .admin textarea { height: 240px; font-family: inherit; }
+  .admin .actions { margin: 10px -5px 0; }
+  .admin .actions button, .admin .login button, .admin .range button { font-size: 17px; padding: 11px 16px; margin: 5px; border: none; border-radius: 10px; background: #1565c0; color: #fff; }
+  .admin .actions button.danger { background: #c62828; }
+  .admin .actions button.grey, .admin .range button { background: #777; }
+  .admin .login { display: flex; align-items: flex-end; max-width: 420px; }
+  .admin .login > div { flex: 1; margin-right: 10px; }
+  .admin table { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 8px; background: #fff; }
+  .admin th, .admin td { border: 1px solid #ddd; padding: 5px 7px; text-align: left; }
+  .admin th { background: #eee; }
+  .admin td.num, .admin th.num { text-align: right; }
+  .admin tr.x td { color: #999; text-decoration: line-through; }
+  .admin tr.x td.keep { text-decoration: none; }
+  .admin td button { font-size: 14px; padding: 4px 9px; margin: 1px; border: none; border-radius: 6px; background: #777; color: #fff; }
+  .admin td button.del { background: #c62828; }
+  .admin .hint { font-size: 14px; color: #666; margin-top: 6px; }
+  .admin h3 { margin: 24px 0 6px; font-size: 19px; }
+  .admin .row { display: flex; flex-wrap: wrap; margin: 0 -6px; }
+  .admin .row > div { flex: 1; min-width: 180px; margin: 0 6px; }
+  .admin .range { margin: 6px -5px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <div><span id="today"></span><span class="clock" id="clock"></span></div>
+  <div><span class="gear" id="gear">&#9881;</span></div>
+</header>
+
+<main>
+  <section class="view active" id="view-home">
+    <div class="notice" id="notice" style="display:none"></div>
+    <h1>Zu spät? Hier eintragen.</h1>
+    <p class="lead" id="lead">Tippe zuerst deine Klasse an.</p>
+    <div id="classButtons"></div>
+  </section>
+
+  <section class="view" id="view-names">
+    <div class="toolbar"><h2 id="namesTitle"></h2><button class="cancel" data-nav="home">Zurück</button></div>
+    <div class="names" id="names"></div>
+  </section>
+
+  <section class="view" id="view-reason">
+    <div class="toolbar"><h2>Warum kommst du zu spät?</h2><button class="cancel" data-nav="home">Abbrechen</button></div>
+    <div class="who" id="reasonWho"></div>
+    <div class="lead" id="reasonClass"></div>
+    <div class="reasons" id="reasons"></div>
+    <button class="notme" id="notMe">Das bin nicht ich</button>
+  </section>
+
+  <section class="view admin" id="view-admin">
+    <div class="toolbar"><h2>Lehrerbereich</h2><button class="cancel" data-nav="home">Schließen</button></div>
+
+    <div id="adminLogin">
+      <div class="login">
+        <div><label id="pinLabel">Passwort</label><input type="password" id="pin"></div>
+        <button id="pinOk">Öffnen</button>
+      </div>
+      <div class="hint" id="pinHint" style="display:none">Beim ersten Öffnen hier ein Passwort festlegen (mindestens 3 Zeichen) und aufschreiben. Es öffnet später den Lehrerbereich.</div>
+    </div>
+
+    <div id="adminContent" style="display:none">
+      <div class="hint" id="statLine"></div>
+
+      <h3>Auswertung</h3>
+      <div class="row">
+        <div><label>von</label><input type="date" id="from"></div>
+        <div><label>bis</label><input type="date" id="to"></div>
+        <div><label>Klasse</label><select id="filterClass"></select></div>
+      </div>
+      <div class="range">
+        <button data-range="today">Heute</button><button data-range="week">Diese Woche</button><button data-range="month">Dieser Monat</button><button data-range="year">Schuljahr</button>
+      </div>
+      <div class="actions">
+        <button id="btnExport">Als Excel exportieren</button>
+        <button id="btnCsv" class="grey">Als CSV exportieren</button>
+      </div>
+      <div class="hint">Der Export enthält Zeitraum und Klasse wie oben eingestellt. Die Datei landet im Ordner „Download“ des Tablets.</div>
+
+      <h4 style="margin:16px 0 0">Je Klasse</h4>
+      <div id="tblClass"></div>
+      <h4 style="margin:16px 0 0">Je Kind</h4>
+      <div id="tblChild"></div>
+      <h4 style="margin:16px 0 0">Alle Einträge</h4>
+      <div class="hint">„Zählt nicht“ für Kinder, die berechtigt später kommen. Der Eintrag bleibt in der Liste, zählt aber nicht in den Summen.</div>
+      <div id="tblList"></div>
+
+      <h3>Sicherung</h3>
+      <div class="actions">
+        <button id="btnBackup" class="grey">Sicherung (JSON) speichern</button>
+        <button id="btnRestore" class="grey">Sicherung oder Klassendatei einlesen</button>
+        <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
+      </div>
+      <div class="hint">Die Einträge liegen nur auf diesem Tablet. Regelmäßig sichern. Beim Einlesen einer Klassendatei werden die Namen ersetzt, Einträge und Passwort bleiben.</div>
+
+      <h3>Einstellungen</h3>
+      <div class="row">
+        <div>
+          <label>Namen der Klasse</label>
+          <select id="editClass"></select>
+          <label>Einer pro Zeile, Vorname Nachname</label>
+          <textarea id="editNames"></textarea>
+        </div>
+        <div>
+          <label>Gründe zum Antippen, einer pro Zeile</label>
+          <textarea id="reasonText" style="height:150px"></textarea>
+          <label>Unterrichtsbeginn (ab dieser Uhrzeit wird gezählt)</label>
+          <input type="time" id="startTime">
+          <label>Bildschirm wach halten Mo–Fr von / bis</label>
+          <div class="row"><div><input type="time" id="awakeFrom"></div><div><input type="time" id="awakeTo"></div></div>
+          <label>Bildschirm dunkel nach (Minuten ohne Antippen, 0 = nie)</label>
+          <input type="number" id="dimAfter" min="0" max="60">
+          <label>Erinnerung an die Sicherung nach (Tagen)</label>
+          <input type="number" id="backupDays" min="1" max="60">
+          <label>Neues Passwort (leer lassen, wenn es bleiben soll)</label>
+          <input type="password" id="newPin">
+        </div>
+      </div>
+      <div class="actions">
+        <button id="btnSave">Einstellungen speichern</button>
+        <button id="btnClearAll" class="danger">Alle Einträge löschen</button>
+      </div>
+      <div class="hint" id="versionLine"></div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+<div class="dim" id="dim"><div class="dim-clock" id="dimClock"></div><div class="dim-hint">Antippen</div></div>
+<video id="awake" muted loop playsinline webkit-playsinline style="position:fixed;width:2px;height:2px;opacity:0;pointer-events:none"><source src="data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAOYEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEeTbuMU6uEHFO7a1OsggOC7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfQAAAAAAAFlSua8GuAQAAAAAAADjXgQFzxYihAuMxTjlRTJyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAX14QDgibCBELqBEJqBAhJUw2f8c3OgY8CAZ8iaRaOHRU5DT0RFUkSHjUxhdmY2MC4xNi4xMDBzc9ZjwItjxYihAuMxTjlRTGfIoUWjh0VOQ09ERVJEh5RMYXZjNjAuMzEuMTAyIGxpYnZweGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDIuMDAwMDAwMDAwAB9DtnVB3eeBAKOjgQAAgBACAJ0BKhAAEAAARwiFhYiFhIgCAgAMDWAA/v+rUICjlYEAZACxAQABEBAAGAAYWC/0AAgAAKOVgQDIALEBAAEQEAAYABhYL/QACAAAo5WBASwAsQEAARAQABgAGFgv9AAIAACjlYEBkACxAQABEBAAGAAYWC/0AAgAAKOVgQH0ALEBAAEQEAAYABhYL/QACAAAo5WBAlgAsQEAARAQABgAGFgv9AAIAACjlYECvACxAQABEBAUYABhYL/QACAAAKOVgQMgALEBAAEQEAAYABhYL/QACAAAo5WBA4QAsQEAARAQABgAGFgv9AAIAACjlYED6ACxAQABEBAAGAAYWC/0AAgAAKOVgQRMALEBAAEQEAAYABhYL/QACAAAo5WBBLAAsQEAARAQABgAGFgv9AAIAACjlYEFFACxAQABEBAAGAAYWC/0AAgAAKOVgQV4ALEBAAEQEAAYABhYL/QACAAAo5WBBdwAsQEAARAQABgAGFgv9AAIAACjlYEGQACxAQABEBAAGAAYWC/0AAgAAKOVgQakALEBAAEQEAAYABhYL/QACAAAo5WBBwgAsQEAARAQFGAAYWC/0AAgAACjlYEHbACxAQABEBAAGAAYWC/0AAgAABxTu2uRu4+zgQC3iveBAfGCAZ/wgQM=" type="video/webm"></video>
+<div class="check" id="check"><div class="mark" id="checkMark">&#10003;</div><div class="big" id="checkBig"></div><div class="what" id="checkWhat"></div></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var APP = 'zu-spaet-liste';
+  var APP_VERSION = 'zu-spaet-liste-1';   // gleich wie VERSION in sw.js
+  var KEY_ENTRIES = 'zsl_entries';
+  var KEY_SETTINGS = 'zsl_settings';
+  // Die Klassen sind fest. Die Namen stehen nicht in dieser Datei, sondern kommen als Klassendatei aufs Gerät.
+  var CLASSES = [['1A', '1B', '1C', '1D'], ['2A', '2B', '2C'], ['3A', '3B', '3C'], ['4A', '4B', '4C']];
+  var ALL_CLASSES = [].concat.apply([], CLASSES);
+  var DEFAULT_REASONS = ['Arzt oder Termin', 'Bus, Zug oder Stau', 'Verschlafen', 'Anderer Grund'];
+  var WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  var IDLE_BACK = 45000;        // Kind lässt die Namensauswahl offen: nach 45 s zurück zur Startseite
+  var ADMIN_LOCK = 180000;      // Lehrerbereich nach 3 min ohne Antippen sperren
+
+  var settings = loadSettings();
+  var entries = loadEntries();
+
+  // ---------- Speicher ----------
+  function loadSettings() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(KEY_SETTINGS)); } catch (e) {}
+    return fixSettings(s || {});
+  }
+  // Fehlende Werte ergänzen (neues Gerät, Klassendatei, alte Sicherung)
+  function fixSettings(s) {
+    var byClass = {};
+    (Array.isArray(s.classes) ? s.classes : []).forEach(function (c) {
+      if (c && typeof c.k === 'string' && Array.isArray(c.names)) byClass[c.k.toUpperCase()] = c.names.filter(function (n) { return typeof n === 'string' && n.trim(); });
+    });
+    s.classes = ALL_CLASSES.map(function (k) { return { k: k, names: byClass[k] || [] }; });
+    if (!Array.isArray(s.reasons) || !s.reasons.length) s.reasons = DEFAULT_REASONS.slice();
+    if (!/^\d\d?:\d\d$/.test(s.start || '')) s.start = '08:00';
+    if (!/^\d\d?:\d\d$/.test(s.awakeFrom || '')) s.awakeFrom = '07:30';
+    if (!/^\d\d?:\d\d$/.test(s.awakeTo || '')) s.awakeTo = '13:00';
+    if (typeof s.dimAfter !== 'number') s.dimAfter = 3;
+    if (!s.backupDays) s.backupDays = 7;
+    if (!s.lastBackup) s.lastBackup = Date.now();
+    if (!s.pin) s.pin = '';
+    return s;
+  }
+  function saveSettings() { try { localStorage.setItem(KEY_SETTINGS, JSON.stringify(settings)); } catch (e) { toast('Speichern nicht möglich'); } }
+  function loadEntries() {
+    try { var a = JSON.parse(localStorage.getItem(KEY_ENTRIES)); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function saveEntries() { try { localStorage.setItem(KEY_ENTRIES, JSON.stringify(entries)); return true; } catch (e) { toast('Speichern nicht möglich'); return false; } }
+  function namesOf(k) { for (var i = 0; i < settings.classes.length; i++) if (settings.classes[i].k === k) return settings.classes[i].names; return []; }
+  function totalNames() { return settings.classes.reduce(function (s, c) { return s + c.names.length; }, 0); }
+
+  // ---------- Hilfsfunktionen ----------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtDate(d) { return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear(); }
+  function fmtTime(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function hm(t) { var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  // Minuten nach Unterrichtsbeginn aus der Uhrzeit am Gerät, Sekunden zählen nicht: 8:00:59 = 0, 8:01 = 1.
+  function lateMin(t) { var d = new Date(t); return d.getHours() * 60 + d.getMinutes() - hm(settings.start); }
+  function todayEntryOf(k, n) {
+    var key = dayKey(new Date());
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (e.k === k && e.n === n && dayKey(new Date(e.t)) === key) return e;
+    }
+    return null;
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+
+  var checkTimer = null;
+  function showCheck(kind, mark, big, what, ms) {
+    var c = document.getElementById('check');
+    document.getElementById('checkMark').innerHTML = mark;
+    document.getElementById('checkBig').textContent = big;
+    document.getElementById('checkWhat').textContent = what;
+    c.className = 'check show ' + kind;
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(function () { c.className = 'check'; show('home'); }, ms || 2600);
+  }
+
+  // ---------- Navigation ----------
+  var current = 'home', curClass = null, curName = null;
+  function show(id) {
+    var views = document.querySelectorAll('.view');
+    for (var i = 0; i < views.length; i++) views[i].classList.remove('active');
+    document.getElementById('view-' + id).classList.add('active');
+    document.querySelector('main').scrollTop = 0;
+    if (id !== 'admin') unlocked = false;   // Lehrerbereich beim Verlassen wieder sperren
+    current = id;
+    if (id === 'home') { curClass = null; curName = null; renderHome(); }
+    if (id === 'names') renderNames();
+    if (id === 'reason') renderReason();
+    if (id === 'admin') renderAdmin();
+  }
+  var navs = document.querySelectorAll('[data-nav]');
+  for (var i = 0; i < navs.length; i++) navs[i].addEventListener('click', function () { show(this.getAttribute('data-nav')); });
+
+  // ---------- Startseite: Klasse wählen ----------
+  (function buildClassButtons() {
+    var box = document.getElementById('classButtons');
+    CLASSES.forEach(function (row, yi) {
+      var div = document.createElement('div');
+      div.className = 'year y' + (yi + 1);
+      for (var j = 0; j < 4; j++) {
+        var b = document.createElement('button');
+        if (row[j]) {
+          b.textContent = row[j];
+          b.setAttribute('data-k', row[j]);
+          b.addEventListener('click', function () {
+            var k = this.getAttribute('data-k');
+            if (!namesOf(k).length) { toast('Für die ' + k + ' sind noch keine Namen eingetragen. Bitte beim Schulwart melden.'); return; }
+            curClass = k;
+            show('names');
+          });
+        } else b.className = 'empty';
+        div.appendChild(b);
+      }
+      box.appendChild(div);
+    });
+  })();
+
+  function renderHome() {
+    document.title = 'Zu-spät-Liste';
+    var n = document.getElementById('notice');
+    var days = (Date.now() - settings.lastBackup) / 86400000;
+    if (!totalNames()) {
+      n.style.display = 'block';
+      n.textContent = 'Noch keine Namen eingetragen. Lehrkraft: Zahnrad oben rechts, dann Klassendatei einlesen.';
+    } else if (!settings.pin) {
+      n.style.display = 'block';
+      n.textContent = 'Lehrkraft: Zahnrad oben rechts antippen und ein Passwort festlegen.';
+    } else if (entries.length && days >= settings.backupDays) {
+      n.style.display = 'block';
+      n.textContent = 'Hinweis für die Lehrkraft: letzte Sicherung vor ' + Math.floor(days) + ' Tagen.';
+    } else n.style.display = 'none';
+    var now = new Date(), m = now.getHours() * 60 + now.getMinutes();
+    var wd = now.getDay() >= 1 && now.getDay() <= 5;
+    document.getElementById('lead').textContent = (wd && m < hm(settings.start)) ?
+      'Vor ' + settings.start + ' musst du dich nicht eintragen. Geh gleich in deine Klasse.' : 'Tippe zuerst deine Klasse an.';
+  }
+
+  // ---------- Namen ----------
+  function renderNames() {
+    document.getElementById('namesTitle').textContent = 'Klasse ' + curClass + ': Tippe deinen Namen an';
+    var box = document.getElementById('names');
+    box.innerHTML = '';
+    namesOf(curClass).forEach(function (n) {
+      // Bewusst ohne Markierung, wer heute schon eingetragen ist: das Tablet steht offen am Eingang.
+      var b = document.createElement('button');
+      b.textContent = n;
+      b.addEventListener('click', function () {
+        var x = todayEntryOf(curClass, n);
+        if (x) { showCheck('info', '&#9432;', n, 'Du bist heute schon eingetragen, um ' + fmtTime(new Date(x.t)) + '. Geh in deine Klasse.', 3000); return; }
+        curName = n;
+        show('reason');
+      });
+      box.appendChild(b);
+    });
+  }
+
+  // ---------- Grund ----------
+  function renderReason() {
+    document.getElementById('reasonWho').textContent = curName;
+    document.getElementById('reasonClass').textContent = 'Klasse ' + curClass;
+    var box = document.getElementById('reasons');
+    box.innerHTML = '';
+    settings.reasons.forEach(function (r) {
+      var b = document.createElement('button');
+      b.textContent = r;
+      b.addEventListener('click', function () { save(curClass, curName, r); });
+      box.appendChild(b);
+    });
+  }
+  document.getElementById('notMe').addEventListener('click', function () { show('names'); });
+
+  function save(k, n, r) {
+    var now = Date.now(), d = new Date(now), late = lateMin(now);
+    var wd = d.getDay() >= 1 && d.getDay() <= 5;
+    if (wd && late < 0) {
+      showCheck('info', '&#9432;', 'Du bist pünktlich', 'Vor ' + settings.start + ' musst du dich nicht eintragen. Geh in deine Klasse.', 3500);
+      return;
+    }
+    if (todayEntryOf(k, n)) { show('names'); return; }   // Doppeltippen
+    entries.push({ id: now + '-' + Math.random().toString(36).slice(2, 7), t: now, k: k, n: n, r: r });
+    if (!saveEntries()) { entries.pop(); return; }
+    showCheck('ok', '&#10003;', n, 'Eingetragen um ' + fmtTime(d) + ' Uhr. Geh jetzt in deine Klasse.', 3000);
+  }
+
+  // ---------- Lehrerbereich ----------
+  var unlocked = false;
+  document.getElementById('gear').addEventListener('click', function () { show('admin'); });
+  document.getElementById('pinOk').addEventListener('click', function () {
+    var v = document.getElementById('pin').value.trim();
+    if (!settings.pin) {
+      if (v.length < 3) { toast('Mindestens 3 Zeichen'); return; }
+      settings.pin = v;
+      saveSettings();
+      toast('Passwort festgelegt');
+    } else if (v !== settings.pin) { toast('Falsches Passwort'); return; }
+    unlocked = true;
+    document.getElementById('pin').value = '';
+    setRange('week');
+    renderAdmin();
+  });
+  document.getElementById('pin').addEventListener('keydown', function (e) { if (e.keyCode === 13) document.getElementById('pinOk').click(); });
+
+  // Zeitraum
+  function isoDay(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parseDay(v) { var p = String(v).split('-'); return p.length === 3 ? new Date(+p[0], +p[1] - 1, +p[2]) : null; }
+  function setRange(kind) {
+    var now = new Date(), from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (kind === 'week') from.setDate(from.getDate() - ((from.getDay() + 6) % 7));
+    if (kind === 'month') from.setDate(1);
+    if (kind === 'year') from = new Date(now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1, 8, 1);
+    document.getElementById('from').value = isoDay(from);
+    document.getElementById('to').value = isoDay(now);
+  }
+  var rbs = document.querySelectorAll('[data-range]');
+  for (var ri = 0; ri < rbs.length; ri++) rbs[ri].addEventListener('click', function () { setRange(this.getAttribute('data-range')); renderStats(); });
+  ['from', 'to', 'filterClass'].forEach(function (id) { document.getElementById(id).addEventListener('change', renderStats); });
+
+  (function fillSelects() {
+    var fc = document.getElementById('filterClass'), ec = document.getElementById('editClass');
+    fc.innerHTML = '<option value="">alle Klassen</option>';
+    ALL_CLASSES.forEach(function (k) { fc.innerHTML += '<option>' + k + '</option>'; ec.innerHTML += '<option>' + k + '</option>'; });
+  })();
+
+  function selected() {
+    var f = parseDay(document.getElementById('from').value), t = parseDay(document.getElementById('to').value);
+    var k = document.getElementById('filterClass').value;
+    var lo = f ? f.getTime() : 0, hi = t ? new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1).getTime() : Infinity;
+    return {
+      from: f, to: t, k: k,
+      list: entries.filter(function (e) { return e.t >= lo && e.t < hi && (!k || e.k === k); }).sort(function (a, b) { return a.t - b.t; })
+    };
+  }
+  function rangeLabel(sel) { return (sel.from ? fmtDate(sel.from) : 'Anfang') + ' bis ' + (sel.to ? fmtDate(sel.to) : 'heute'); }
+
+  // Summen je Klasse und je Kind. Einträge mit „zählt nicht“ (x) bleiben draußen.
+  function statsByClass(sel) {
+    var map = {};
+    (sel.k ? [sel.k] : ALL_CLASSES).forEach(function (k) { map[k] = { k: k, kids: namesOf(k).length, n: 0, who: {}, min: 0 }; });
+    sel.list.forEach(function (e) {
+      if (e.x) return;
+      var s = map[e.k] || (map[e.k] = { k: e.k, kids: 0, n: 0, who: {}, min: 0 });
+      s.n++; s.who[e.n] = 1; s.min += Math.max(0, lateMin(e.t));
+    });
+    return Object.keys(map).map(function (k) { var s = map[k]; s.people = Object.keys(s.who).length; return s; })
+      .sort(function (a, b) { return ALL_CLASSES.indexOf(a.k) - ALL_CLASSES.indexOf(b.k); });
+  }
+  function statsByChild(sel) {
+    var map = {};
+    sel.list.forEach(function (e) {
+      if (e.x) return;
+      var key = e.k + '|' + e.n;
+      var s = map[key] || (map[key] = { k: e.k, n: e.n, cnt: 0, min: 0, last: 0, reasons: {} });
+      s.cnt++; s.min += Math.max(0, lateMin(e.t)); s.last = Math.max(s.last, e.t);
+      s.reasons[e.r] = (s.reasons[e.r] || 0) + 1;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; })
+      .sort(function (a, b) { return b.cnt - a.cnt || b.min - a.min || ALL_CLASSES.indexOf(a.k) - ALL_CLASSES.indexOf(b.k) || a.n.localeCompare(b.n); });
+  }
+  function reasonSummary(r) { return Object.keys(r).map(function (k) { return k + (r[k] > 1 ? ' (' + r[k] + ')' : ''); }).join(', '); }
+
+  function renderAdmin() {
+    document.getElementById('adminLogin').style.display = unlocked ? 'none' : 'block';
+    document.getElementById('adminContent').style.display = unlocked ? 'block' : 'none';
+    document.getElementById('pinLabel').textContent = settings.pin ? 'Passwort' : 'Neues Passwort festlegen';
+    document.getElementById('pinOk').textContent = settings.pin ? 'Öffnen' : 'Festlegen';
+    document.getElementById('pinHint').style.display = settings.pin ? 'none' : 'block';
+    if (!unlocked) return;
+    var sorted = entries.slice().sort(function (a, b) { return a.t - b.t; });
+    document.getElementById('statLine').textContent = entries.length + ' Einträge gespeichert' +
+      (entries.length ? ', vom ' + fmtDate(new Date(sorted[0].t)) + ' bis ' + fmtDate(new Date(sorted[sorted.length - 1].t)) : '') +
+      '. ' + totalNames() + ' Namen in ' + settings.classes.filter(function (c) { return c.names.length; }).length + ' Klassen. Letzte Sicherung: ' + fmtDate(new Date(settings.lastBackup)) + '.';
+    fillSettings();
+    renderStats();
+  }
+
+  function renderStats() {
+    var sel = selected();
+    var h = '<table><tr><th>Klasse</th><th class="num">Kinder</th><th class="num">Verspätungen</th><th class="num">verschiedene Kinder</th><th class="num">Minuten gesamt</th><th class="num">Ø Minuten</th></tr>';
+    var tot = { n: 0, people: 0, min: 0 };
+    statsByClass(sel).forEach(function (s) {
+      tot.n += s.n; tot.people += s.people; tot.min += s.min;
+      h += '<tr><td>' + esc(s.k) + '</td><td class="num">' + s.kids + '</td><td class="num">' + s.n + '</td><td class="num">' + s.people + '</td><td class="num">' + s.min + '</td><td class="num">' + (s.n ? Math.round(s.min / s.n) : '') + '</td></tr>';
+    });
+    if (!sel.k) h += '<tr><th>Summe</th><th class="num">' + totalNames() + '</th><th class="num">' + tot.n + '</th><th class="num">' + tot.people + '</th><th class="num">' + tot.min + '</th><th class="num">' + (tot.n ? Math.round(tot.min / tot.n) : '') + '</th></tr>';
+    document.getElementById('tblClass').innerHTML = h + '</table>';
+
+    var kids = statsByChild(sel);
+    if (!kids.length) document.getElementById('tblChild').innerHTML = '<div class="hint">Keine Verspätungen von ' + rangeLabel(sel) + '.</div>';
+    else {
+      h = '<table><tr><th>Klasse</th><th>Name</th><th class="num">Verspätungen</th><th class="num">Minuten gesamt</th><th class="num">Ø Minuten</th><th>zuletzt</th><th>Gründe</th></tr>';
+      kids.forEach(function (s) {
+        h += '<tr><td>' + esc(s.k) + '</td><td>' + esc(s.n) + '</td><td class="num">' + s.cnt + '</td><td class="num">' + s.min + '</td><td class="num">' + Math.round(s.min / s.cnt) +
+          '</td><td>' + fmtDate(new Date(s.last)) + '</td><td>' + esc(reasonSummary(s.reasons)) + '</td></tr>';
+      });
+      document.getElementById('tblChild').innerHTML = h + '</table>';
+    }
+
+    if (!sel.list.length) { document.getElementById('tblList').innerHTML = '<div class="hint">Keine Einträge von ' + rangeLabel(sel) + '.</div>'; return; }
+    h = '<table><tr><th>Datum</th><th>Tag</th><th>Ankunft</th><th class="num">Min. nach ' + esc(settings.start) + '</th><th>Klasse</th><th>Name</th><th>Grund</th><th></th></tr>';
+    sel.list.slice().reverse().forEach(function (e) {
+      var d = new Date(e.t);
+      h += '<tr' + (e.x ? ' class="x"' : '') + '><td>' + fmtDate(d) + '</td><td>' + WEEKDAYS[d.getDay()] + '</td><td>' + fmtTime(d) + '</td><td class="num">' + lateMin(e.t) +
+        '</td><td>' + esc(e.k) + '</td><td>' + esc(e.n) + '</td><td>' + esc(e.r || '') + '</td><td class="keep"><button data-x="' + esc(e.id) + '">' + (e.x ? 'zählt wieder' : 'zählt nicht') +
+        '</button><button class="del" data-del="' + esc(e.id) + '">Löschen</button></td></tr>';
+    });
+    var box = document.getElementById('tblList');
+    box.innerHTML = h + '</table>';
+    var xs = box.querySelectorAll('[data-x]');
+    for (var i = 0; i < xs.length; i++) xs[i].addEventListener('click', function () {
+      var e = byId(this.getAttribute('data-x'));
+      if (!e) return;
+      if (e.x) delete e.x; else e.x = 1;
+      saveEntries(); renderStats();
+    });
+    var dels = box.querySelectorAll('[data-del]');
+    for (var j = 0; j < dels.length; j++) dels[j].addEventListener('click', function () {
+      var id = this.getAttribute('data-del'), e = byId(id);
+      if (!e || !confirm('Eintrag von ' + e.n + ' (' + e.k + ', ' + fmtDate(new Date(e.t)) + ' ' + fmtTime(new Date(e.t)) + ') löschen?')) return;
+      entries = entries.filter(function (x) { return x.id !== id; });
+      saveEntries(); renderAdmin();
+    });
+  }
+  function byId(id) { for (var i = 0; i < entries.length; i++) if (entries[i].id === id) return entries[i]; return null; }
+
+  // Einstellungen
+  function fillSettings() {
+    document.getElementById('editNames').value = namesOf(document.getElementById('editClass').value).join('\n');
+    document.getElementById('reasonText').value = settings.reasons.join('\n');
+    document.getElementById('startTime').value = pad(hm(settings.start) / 60 | 0) + ':' + pad(hm(settings.start) % 60);
+    document.getElementById('awakeFrom').value = pad(hm(settings.awakeFrom) / 60 | 0) + ':' + pad(hm(settings.awakeFrom) % 60);
+    document.getElementById('awakeTo').value = pad(hm(settings.awakeTo) / 60 | 0) + ':' + pad(hm(settings.awakeTo) % 60);
+    document.getElementById('dimAfter').value = settings.dimAfter;
+    document.getElementById('backupDays').value = settings.backupDays;
+    document.getElementById('newPin').value = '';
+    document.getElementById('versionLine').textContent = 'Fassung: ' + APP_VERSION;
+  }
+  document.getElementById('editClass').addEventListener('change', function () {
+    document.getElementById('editNames').value = namesOf(this.value).join('\n');
+  });
+
+  document.getElementById('btnSave').addEventListener('click', function () {
+    var k = document.getElementById('editClass').value;
+    var names = document.getElementById('editNames').value.split('\n').map(function (l) { return l.trim().replace(/\s+/g, ' '); }).filter(Boolean);
+    var seen = {};
+    for (var i = 0; i < names.length; i++) { if (seen[names[i]]) { toast('Name doppelt in der ' + k + ': ' + names[i]); return; } seen[names[i]] = 1; }
+    var reasons = document.getElementById('reasonText').value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+    if (!reasons.length) { toast('Mindestens ein Grund nötig'); return; }
+    var start = document.getElementById('startTime').value;
+    var awakeFrom = document.getElementById('awakeFrom').value, awakeTo = document.getElementById('awakeTo').value;
+    var dimAfter = parseInt(document.getElementById('dimAfter').value, 10), backupDays = parseInt(document.getElementById('backupDays').value, 10);
+    if (!/^\d\d?:\d\d$/.test(start)) { toast('Unterrichtsbeginn ungültig'); return; }
+    if (!/^\d\d?:\d\d$/.test(awakeFrom) || !/^\d\d?:\d\d$/.test(awakeTo) || hm(awakeFrom) >= hm(awakeTo)) { toast('Wach-Zeit ungültig'); return; }
+    if (!(dimAfter >= 0) || !(backupDays > 0)) { toast('Zahl ungültig'); return; }
+    settings.classes.forEach(function (c) { if (c.k === k) c.names = names; });
+    settings.reasons = reasons;
+    settings.start = start; settings.awakeFrom = awakeFrom; settings.awakeTo = awakeTo;
+    settings.dimAfter = dimAfter; settings.backupDays = backupDays;
+    var np = document.getElementById('newPin').value.trim();
+    if (np) { if (np.length < 3) { toast('Passwort: mindestens 3 Zeichen'); return; } settings.pin = np; }
+    saveSettings();
+    toast('Gespeichert');
+    renderAdmin();
+  });
+
+  document.getElementById('btnClearAll').addEventListener('click', function () {
+    if (!entries.length) { toast('Keine Einträge'); return; }
+    if (!confirm('Wirklich alle ' + entries.length + ' Einträge löschen? Vorher exportieren und sichern!')) return;
+    if (!confirm('Sicher? Das lässt sich nicht rückgängig machen.')) return;
+    entries = [];
+    saveEntries();
+    toast('Liste geleert');
+    renderAdmin();
+  });
+
+  // ---------- Dateien speichern ----------
+  // iPad: Teilen-Menü. Android: Download-Link (Datei landet im Ordner „Download“).
+  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function download(blob, fname) {
+    if (isIOS && window.File && navigator.canShare) {
+      var file = new File([blob], fname, { type: blob.type });
+      if (navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file] }).then(function () { return true; }, function (err) {
+          return err && err.name === 'AbortError' ? false : saveViaLink(blob, fname);
+        });
+      }
+    }
+    return Promise.resolve(saveViaLink(blob, fname));
+  }
+  function saveViaLink(blob, fname) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(a.href); }, 2000);
+    return true;
+  }
+  function stamp() { var n = new Date(); return n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()); }
+  function fileTag(sel) {
+    return (sel.k || 'alle') + '_' + (sel.from ? isoDay(sel.from) : 'Anfang') + '_bis_' + (sel.to ? isoDay(sel.to) : stamp());
+  }
+
+  document.getElementById('btnBackup').addEventListener('click', function () {
+    // Ohne Passwort: keine Kennwörter in Dateien. Beim Einlesen bleibt das Passwort des Geräts.
+    var s = JSON.parse(JSON.stringify(settings));
+    delete s.pin;
+    var data = JSON.stringify({ app: APP, exported: Date.now(), settings: s, entries: entries });
+    download(new Blob([data], { type: 'application/json' }), 'Zu-spaet-Liste_Sicherung_' + stamp() + '.json').then(function (ok) {
+      if (!ok) return;
+      settings.lastBackup = Date.now(); saveSettings();
+      toast('Sicherung gespeichert'); renderAdmin();
+    });
+  });
+  document.getElementById('btnRestore').addEventListener('click', function () { document.getElementById('restoreFile').click(); });
+  document.getElementById('restoreFile').addEventListener('change', function () {
+    var f = this.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var d = JSON.parse(r.result);
+        if (d.app !== APP) { toast('Das ist keine Datei der Zu-spät-Liste'); return; }
+        var incoming = Array.isArray(d.entries) ? d.entries.filter(function (e) { return e && e.id && e.t && e.k && e.n; }) : [];
+        var add = incoming.filter(function (e) { return !byId(e.id); });
+        var n = d.settings && Array.isArray(d.settings.classes) ? d.settings.classes.reduce(function (s, c) { return s + ((c && c.names) || []).length; }, 0) : 0;
+        var msg = (n ? n + ' Namen übernehmen (ersetzen die bisherigen).' : 'Die Datei enthält keine Namen.') +
+          (incoming.length ? ' ' + add.length + ' neue Einträge dazunehmen (' + (incoming.length - add.length) + ' sind schon da).' : '') + ' Weiter?';
+        if (!confirm(msg)) return;
+        entries = entries.concat(add);
+        if (d.settings && n) {
+          // Nur übernehmen, was in der Datei steht. Eine Klassendatei hat nur die Namen,
+          // Gründe, Uhrzeiten usw. am Gerät bleiben dann. Das Passwort kommt nie aus einer Datei.
+          var inc = JSON.parse(JSON.stringify(d.settings));
+          delete inc.pin; delete inc.lastBackup;
+          Object.keys(inc).forEach(function (key) { settings[key] = inc[key]; });
+          settings = fixSettings(settings);
+        }
+        saveEntries(); saveSettings();
+        toast('Eingelesen');
+        renderAdmin();
+      } catch (e) { toast('Datei nicht lesbar'); }
+    };
+    r.readAsText(f);
+    this.value = '';
+  });
+
+  // ---------- Export ----------
+  function listRows(sel) {
+    var rows = [['Datum', 'Tag', 'Ankunft', 'Minuten nach ' + settings.start, 'Klasse', 'Name', 'Grund', 'Vermerk']];
+    sel.list.forEach(function (e) {
+      var d = new Date(e.t);
+      rows.push([fmtDate(d), WEEKDAYS[d.getDay()], fmtTime(d), lateMin(e.t), e.k, e.n, e.r || '', e.x ? 'zählt nicht' : '']);
+    });
+    return rows;
+  }
+  document.getElementById('btnExport').addEventListener('click', function () {
+    var sel = selected();
+    if (!sel.list.length) { toast('Keine Einträge im Zeitraum'); return; }
+    var kids = [['Klasse', 'Name', 'Verspätungen', 'Minuten gesamt', 'Ø Minuten', 'zuletzt', 'Gründe']];
+    statsByChild(sel).forEach(function (s) { kids.push([s.k, s.n, s.cnt, s.min, Math.round(s.min / s.cnt), fmtDate(new Date(s.last)), reasonSummary(s.reasons)]); });
+    var cls = [['Klasse', 'Kinder', 'Verspätungen', 'verschiedene Kinder', 'Minuten gesamt', 'Ø Minuten']];
+    var sum = ['Summe', 0, 0, 0, 0, ''];
+    statsByClass(sel).forEach(function (s) {
+      cls.push([s.k, s.kids, s.n, s.people, s.min, s.n ? Math.round(s.min / s.n) : '']);
+      sum[1] += s.kids; sum[2] += s.n; sum[3] += s.people; sum[4] += s.min;
+    });
+    if (sum[2]) sum[5] = Math.round(sum[4] / sum[2]);
+    if (!sel.k) cls.push(sum);
+    var info = [['Zu-spät-Liste'], ['Zeitraum', rangeLabel(sel)], ['Klasse', sel.k || 'alle'], ['Gezählt ab', settings.start + ' Uhr, Minuten ohne Sekunden'],
+      ['Hinweis', 'Einträge mit „zählt nicht“ stehen in der Liste, aber nicht in den Summen.'], ['Exportiert', fmtDate(new Date()) + ' ' + fmtTime(new Date())]];
+    var blob = buildXlsx([
+      { name: 'Liste', rows: listRows(sel), widths: [11, 5, 8, 18, 7, 30, 20, 12] },
+      { name: 'Je Kind', rows: kids, widths: [7, 30, 13, 15, 11, 11, 40] },
+      { name: 'Je Klasse', rows: cls, widths: [8, 8, 13, 19, 15, 11] },
+      { name: 'Info', rows: info, widths: [12, 60] }
+    ]);
+    var fname = 'Zu-spaet-Liste_' + fileTag(sel) + '.xlsx';
+    download(blob, fname).then(function (ok) { if (ok) toast('Export: ' + fname); });
+  });
+  document.getElementById('btnCsv').addEventListener('click', function () {
+    var sel = selected();
+    if (!sel.list.length) { toast('Keine Einträge im Zeitraum'); return; }
+    var csv = listRows(sel).map(function (r) {
+      return r.map(function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';');
+    }).join('\r\n');
+    var fname = 'Zu-spaet-Liste_' + fileTag(sel) + '.csv';
+    download(new Blob(['﻿' + csv], { type: 'text/csv' }), fname).then(function (ok) { if (ok) toast('Export: ' + fname); });
+  });
+
+  function colName(ci) { return ci < 26 ? String.fromCharCode(65 + ci) : String.fromCharCode(64 + Math.floor(ci / 26)) + String.fromCharCode(65 + ci % 26); }
+  function sheetXml(sheet) {
+    var x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>';
+    (sheet.widths || []).forEach(function (w, i) { x += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; });
+    x += '</cols><sheetData>';
+    sheet.rows.forEach(function (r, ri) {
+      x += '<row r="' + (ri + 1) + '">';
+      r.forEach(function (v, ci) {
+        var ref = colName(ci) + (ri + 1);
+        if (typeof v === 'number') x += '<c r="' + ref + '"><v>' + v + '</v></c>';
+        else if (v !== '') x += '<c r="' + ref + '" t="inlineStr"' + (ri === 0 ? ' s="1"' : '') + '><is><t>' + esc(v) + '</t></is></c>';
+      });
+      x += '</row>';
+    });
+    return x + '</sheetData></worksheet>';
+  }
+  function buildXlsx(sheets) {
+    var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+    var wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>';
+    var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>';
+    var files = [];
+    sheets.forEach(function (s, i) {
+      var n = i + 1;
+      ct += '<Override PartName="/xl/worksheets/sheet' + n + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+      wb += '<sheet name="' + esc(s.name) + '" sheetId="' + n + '" r:id="rId' + n + '"/>';
+      rels += '<Relationship Id="rId' + n + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + n + '.xml"/>';
+      files.push(['xl/worksheets/sheet' + n + '.xml', sheetXml(s)]);
+    });
+    files.unshift(
+      ['[Content_Types].xml', ct + '</Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', wb + '</sheets></workbook>'],
+      ['xl/_rels/workbook.xml.rels', rels + '</Relationships>'],
+      ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>']
+    );
+    return new Blob([zipStore(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  // ZIP ohne Kompression
+  var crcTable = (function () {
+    var t = [], c;
+    for (var n = 0; n < 256; n++) {
+      c = n;
+      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function utf8(str) {
+    if (window.TextEncoder) return new TextEncoder().encode(str);
+    var s = unescape(encodeURIComponent(str)), a = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    return a;
+  }
+  function zipStore(files) {
+    var parts = [], central = [], offset = 0;
+    var d = new Date();
+    var dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    var dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    function u16(v) { return [v & 0xFF, (v >> 8) & 0xFF]; }
+    function u32(v) { return [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF]; }
+    files.forEach(function (f) {
+      var name = utf8(f[0]), data = utf8(f[1]), crc = crc32(data);
+      var local = [].concat(u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(dosTime), u16(dosDate), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0));
+      parts.push(new Uint8Array(local), name, data);
+      central.push(new Uint8Array([].concat(u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(dosTime), u16(dosDate), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset))), name);
+      offset += local.length + name.length + data.length;
+    });
+    var cdSize = central.reduce(function (s, a) { return s + a.length; }, 0);
+    var end = new Uint8Array([].concat(u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length), u32(cdSize), u32(offset), u16(0)));
+    var total = offset + cdSize + end.length, out = new Uint8Array(total), p = 0;
+    parts.concat(central, [end]).forEach(function (a) { out.set(a, p); p += a.length; });
+    return out;
+  }
+
+  // ---------- Uhr, Rückkehr zur Startseite, Bildschirm ----------
+  var lastTouch = Date.now();
+  function tick() {
+    var now = new Date();
+    document.getElementById('clock').textContent = fmtTime(now);
+    document.getElementById('today').textContent = WEEKDAYS[now.getDay()] + ', ' + fmtDate(now);
+    var idle = now - lastTouch;
+    if ((current === 'names' || current === 'reason') && idle >= IDLE_BACK) show('home');
+    else if (current === 'admin' && idle >= ADMIN_LOCK) show('home');
+    else if (current === 'home') renderHome();
+    if (!inAwakeTime(now)) releaseAwake();
+    checkDim(now);
+  }
+
+  function inAwakeTime(d) {
+    var day = d.getDay(), m = d.getHours() * 60 + d.getMinutes();
+    return day >= 1 && day <= 5 && m >= hm(settings.awakeFrom) && m < hm(settings.awakeTo);
+  }
+  function releaseAwake() {
+    if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    var v = document.getElementById('awake');
+    if (!v.paused) { try { v.pause(); } catch (e) {} }
+  }
+
+  // Dunkel bei Ruhe: nach dimAfter Minuten ohne Antippen auf der Startseite. Der erste Tipper weckt nur auf.
+  function checkDim(now) {
+    var dim = document.getElementById('dim');
+    if (!settings.dimAfter || dim.classList.contains('show')) return;
+    var busy = document.getElementById('check').classList.contains('show');
+    if (current === 'home' && !busy && now - lastTouch >= settings.dimAfter * 60000) {
+      document.getElementById('dimClock').textContent = fmtTime(new Date(now));
+      dim.classList.add('show');
+    }
+  }
+  document.getElementById('dim').addEventListener('click', function (e) {
+    e.stopPropagation();
+    lastTouch = Date.now();
+    this.classList.remove('show');
+    keepAwake();
+  });
+  document.addEventListener('touchstart', function () { lastTouch = Date.now(); }, { passive: true, capture: true });
+  document.addEventListener('click', function () { lastTouch = Date.now(); }, true);
+  document.addEventListener('keydown', function () { lastTouch = Date.now(); }, true);
+
+  // Bildschirm wach halten: Wake Lock, wo vorhanden, sonst unsichtbares Video in Schleife. Start beim ersten Antippen.
+  var wakeLock = null;
+  var standalone = navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  function keepAwake() {
+    if (!inAwakeTime(new Date())) { releaseAwake(); return; }
+    if ('wakeLock' in navigator && !wakeLock) {
+      try {
+        navigator.wakeLock.request('screen').then(function (l) {
+          wakeLock = l;
+          l.addEventListener('release', function () { wakeLock = null; });
+        }, function () {});
+      } catch (e) {}
+    }
+    var v = document.getElementById('awake');
+    if (v.paused) { try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} }
+    var el = document.documentElement;
+    var isFull = standalone || document.fullscreenElement || document.webkitFullscreenElement;
+    if (!isFull) {
+      try {
+        var req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) { var fp = req.call(el); if (fp && fp.catch) fp.catch(function () {}); }
+      } catch (e) {}
+    }
+  }
+  document.addEventListener('touchstart', keepAwake, { passive: true });
+  document.addEventListener('click', keepAwake);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { keepAwake(); tick(); } });
+
+  // Offline-Speicher: nach dem ersten Laden startet die App auch ohne Internet
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
+  }
+
+  tick();
+  setInterval(tick, 5000);
+  show('home');
+})();
+</script>
+</body>
+</html>
